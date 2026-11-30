@@ -1,6 +1,6 @@
 # TI-AppVar parser Hex Fiend template include
 # Version 1.0
-# (c) 2021-2025 LogicalJoe
+# (c) 2021-2026 LogicalJoe
 # .hidden = true;
 
 
@@ -13,21 +13,20 @@
 proc ReadAppVar {datasize} {
 	proc readByLine {codesize {delimiter 10} {terminator 500}} {
 		section "Body"
-		set	start [pos]
-		set	number 0
-		set	term 400
+		set start [pos]
+		set number 0
+		set term 400
 		while {[pos] < $codesize+$start && ($term != $terminator)} {
-			set	linesize 0
-			set	line ""
-			set	term 400
+			set linesize 0
+			set term 400
 			while {($term != $delimiter) && ([pos] < $codesize+$start) && ($term != $terminator)} {
-				incr	linesize 1
-				set	term [uint8]
-				set	line $line[format %c $term]
+				incr linesize 1
+				set term [uint8]
 			}
-			incr	number
+			incr number
 			if {$linesize!=0} {
-				entry	Line\ $number $line $linesize [expr [pos]-$linesize]
+				move -$linesize
+				entry Line\ $number [str $linesize utf8] $linesize [expr [pos]-$linesize]
 			}
 		}
 		endsection
@@ -52,8 +51,8 @@ proc ReadAppVar {datasize} {
 	if {$head in {"PYCD" "PYSC" "PYMP"}} {
 		set a [pos]
 		ascii 4 "Python"
-		section -collapsed "Record (NULL)"
-		set record_size [uleb128 "Record length"]
+		section -collapsed "Record (NUL)"
+		set record_size [uleb128 "Record size"]
 		while {$record_size} {
 			set record [hex 1]
 			set record_name [entryd "Record type" $record 1 [dict create 0x01 Filename 0x02 Menu\ definitions]]
@@ -63,13 +62,13 @@ proc ReadAppVar {datasize} {
 			} elseif {$record==2} {
 				readByLine [expr $record_size-1]
 			} elseif {$record==1} {
-				sectionvalue [ascii [expr $record_size-1] "Filename"]
+				sectionvalue [str [expr $record_size-1] utf8 "Filename"]
 			} else {
 				bytes [expr $record_size-1] "Data"
 			}
 			endsection
-			section -collapsed "Record (NULL)"
-			set record_size [uleb128 "Record length"]
+			section -collapsed "Record (NUL)"
+			set record_size [uleb128 "Record size"]
 		}
 		endsection
 		if {$head=="PYMP"} {
@@ -94,7 +93,7 @@ proc ReadAppVar {datasize} {
 			if !$colors {
 				set colors 256
 			}
-			entry	Palette\ entries $colors 1 [expr [pos]-1]
+			entry	"Palette entry count" $colors 1 [expr [pos]-1]
 			section -collapsed Palette {
 				set index 0
 				while {$colors > 0} {
@@ -109,9 +108,6 @@ proc ReadAppVar {datasize} {
 		#Credit to Zeroko
 		#https://www.ticalc.org/archives/files/fileinfo/477/47772.html
 		#https://www.ticalc.org/pub/text/misc/studycards83.txt
-		#TODO: size limits
-
-		little_endian
 
 		proc ReadCardItem {} {
 			section	-collapsed "Item"
@@ -133,38 +129,55 @@ proc ReadAppVar {datasize} {
 			}
 			endsection
 		}
-		proc ReadCardScreen {items} {
+		proc ReadCardScreen {end} {
 			section	"Screen"
 			set	items [uint8 "Item count"]
 			for_n $items {
 				ReadCardItem
 			}
-			# not always present and not accessed
-			if {[uint8]==80} {
-				move	-1
-				# bit 0: Line is continuing previous line?
-				hex [expr $items] "Line flags"
-				hex 1 Unknown
-			} else {
-				move	-1
+			# Creator 2.1.0.269 appends 50h, then one property byte per screen item.
+			# not used on-calculator
+			if {[pos] < $end} {
+				if {[uint8] == 0x50} {
+					entry "Editor metadata marker" 0x50 1 [expr {[pos]-1}]
+					section -collapsed "Element properties" {
+						if {[pos]+$items > $end} {
+							sectionvalue {Warning: Truncated}
+							set items [expr {$end-[pos]}]
+						}
+						for {set a 1} {$a <= $items} {incr a} {
+							section -collapsed "Element $a" {
+								sectionvalue [set properties [hex 1 Properties]]
+								MaskRead $properties 1 {1 "Soft-wrapped" 0 "Not soft-wrapped"}
+								MaskRead $properties 2 {1 "Left-justified" 0 "No left-justify flag"}
+								MaskRead $properties 4 {1 "Right-justified" 0 "No right-justify flag"}
+								MaskRead $properties 8 {1 "Centered" 0 "No center flag"}
+								MaskRead $properties 240 Reserved
+							}
+						}
+					}
+				} else {
+					move	-1
+				}
 			}
 			endsection
 		}
-		proc ReadCardSide {} {
+		proc ReadCardSide {end} {
 			section	-collapsed "Card side"
 			set	start [pos]
 			set	screens [uint8 "Screen count"]
 			whiless	[expr 2*$screens] {
 				lappend	cardscreens [uint16l "offset"]
 			}
-			foreach a $cardscreens {
+			set ends [concat [lrange $cardscreens 1 end] [list [expr {$end-$start}]]]
+			foreach a $cardscreens b $ends {
 				goto	$start
 				move	$a
-				ReadCardScreen $screens
+				ReadCardScreen [expr {$start+$b}]
 			}
 			endsection
 		}
-		proc ReadCard {Flags number} {
+		proc ReadCard {Flags number end} {
 			section -collapsed "Card $number"
 			set	start [pos]
 			set	cardsides [uint16l "Card front offset"]
@@ -177,14 +190,16 @@ proc ReadAppVar {datasize} {
 				uint8	"Correct"
 			}
 			sectionvalue [cstr ascii "Name"]
-			foreach a $cardsides {
+			set ends [concat [lrange $cardsides 1 end] [list [expr {$end-$start}]]]
+			foreach a $cardsides b $ends {
 				goto	$start
 				move	$a
-				ReadCardSide
+				ReadCardSide [expr {$start+$b}]
 			}
 			endsection
 		}
 
+		little_endian
 		set	start [pos]
 		hex	4 "Study cards"
 		uint16l	"Version"
@@ -192,7 +207,7 @@ proc ReadAppVar {datasize} {
 			set	Flags [format "0x%04X" [uint16]]
 			sectionvalue $Flags
 			MaskRead $Flags 1 {1 "Use levels" 0 "No levels"} 2
-			MaskRead $Flags 2 {1 "Self-check" 0 "Multiple choice"} 2
+			MaskRead $Flags 2 {1 "Multiple choice" 0 "Self-check"} 2
 			MaskRead $Flags 0xFFFC Reserved 2
 		}
 
@@ -231,7 +246,11 @@ proc ReadAppVar {datasize} {
 		for {set a 0} {$a < $cardcount} {incr a} {
 			goto $start
 			move [lindex $cards $a]
-			ReadCard $Flags $a
+			set end [expr {$start+$datasize}]
+			if {$a+1 < $cardcount} {
+				set end [expr {$start+[lindex $cards [expr {$a+1}]]}]
+			}
+			ReadCard $Flags $a $end
 		}
 	} elseif {$head == "\xf3\x47\xbf\xa8"} {
 		hex	4 "Study cards settings"
@@ -270,7 +289,7 @@ proc ReadAppVar {datasize} {
 		proc fixedFieldStr {label size} {
 			# TODO: labels are tokens
 			section -collapsed $label {
-				set a [uint16 String\ length]
+				set a [len_field String]
 				# not corrected on load; clamp for display
 				if {$a>$size} {set a $size}
 				if {$a} {
@@ -338,14 +357,14 @@ proc ReadAppVar {datasize} {
 		while {[set secsiz [uint8]]} {
 			move -1
 			section -collapsed Cell
-			uint8 Size
+			uint8 Record\ size
 			sectionvalue [cell_ref Cell\ position]
 			set cell_type [uint8]
 			section -collapsed "Cell type" {
 				set temp [entryd "Cell type" [expr $cell_type&3] 1 [dict create 0 Number 1 String 2 Expression 3 Expression]]
 				MaskRead $cell_type 4 [dict create 1 "Invalid record" 0 "Valid record"]
+				MaskRead $cell_type 248 Reserved
 				sectionvalue $temp\ ([expr $cell_type&4?"Invalid":"Valid"])
-				MaskRead $flags 248 Reserved
 			}
 			switch -- [expr {$cell_type & 3}] {
 				0	{ readZ80Numb }
@@ -354,7 +373,7 @@ proc ReadAppVar {datasize} {
 					BAZIC [expr $secsiz-17] }
 			}
 			hex 2 Insertion\ order
-			hex 2 Nulls
+			hex 2 NULs
 			endsection
 		}
 		move -1
@@ -380,7 +399,7 @@ proc ReadAppVar {datasize} {
 			}
 		} else {
 			move -2
-			hex 2 Nulls
+			hex 2 NULs
 		}
 	} elseif {$head == "CaJu"} {
 		hex 4 CabriJr
@@ -472,7 +491,7 @@ proc ReadAppVar {datasize} {
 	} elseif {$head == "\xf3\x47\xbf\xaf"} {
 		set	start [pos]
 		hex	4 NoteFolio
-		hex	4 Nulls
+		hex	4 NULs
 		ascii	8 Name
 		uint16	Size
 		hex	6 Unknown

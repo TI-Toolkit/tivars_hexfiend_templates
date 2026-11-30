@@ -1070,7 +1070,7 @@ proc Recursive_RPN {{parent_precedence 15}} {
 			entryd Graph\ mode [set graphs [uint8]] 1 $modeDict
 			if {$g_count > 1} {
 				section Second\ graph {
-					uint8 "Active graph count"
+					uint8 "Active graph index (0-based)"
 					lappend graphs [uint8]
 					move -1
 					entryd Graph\ mode\ 2 [uint8] 1 $modeDict
@@ -1090,11 +1090,11 @@ proc Recursive_RPN {{parent_precedence 15}} {
 						set EquPrfx y
 					}
 					2 {
-						lappend numbers Thetamin Thetamax Thetastep
+						lappend numbers tmin tmax tstep
 						set EquPrfx \[xy]t
 					}
 					3 {
-						lappend numbers tmin tmax tstep
+						lappend numbers Thetamin Thetamax Thetastep
 						set EquPrfx r
 					}
 					4 {
@@ -1106,7 +1106,7 @@ proc Recursive_RPN {{parent_precedence 15}} {
 						set EquPrfx z
 					}
 					6 {
-						lappend numbers t0 tmax tstep tplot diftol ncurves fldres unknown1 unknown2
+						lappend numbers t0 tmax tstep tplot diftol estep fldres ncurves dtime
 						set EquPrfx y
 						set EquPtfx \'
 					}
@@ -1175,17 +1175,17 @@ proc Recursive_RPN {{parent_precedence 15}} {
 						}
 						section $EquPrfx$a$EquPtfx {
 							uint8 Equation\ number
-							set size [uint16 Size]
+							set size [uint16 "Expression size"]
 							68KRPN $size $EquPrfx$a$EquPtfx
 						}
 					}
 				}
 				section "Initial Values" {
-					set values [uint8 "Initial values count"]
+					set values [uint8 "Initial value count"]
 					for_n $values {
 						section "" {
 							sectionname $EquPrfx\i[uint8 Equation\ number]
-							set size [uint16 Size]
+							set size [uint16 "Value size"]
 							68KRPN $size ""
 						}
 					}
@@ -1203,7 +1203,7 @@ proc Recursive_RPN {{parent_precedence 15}} {
 							entry $num [read68KNumb] 10 [expr [pos]-10]
 						}
 						section tblInput {
-							set size [uint16 List\ size]
+							set size [uint16 "List data size"]
 							68KRPN $size ""
 						}
 					}
@@ -1271,7 +1271,7 @@ proc Recursive_RPN {{parent_precedence 15}} {
 				goto $dataStart
 				move $headOffset
 				section Head {
-					set c [uint32 count]
+					set c [uint32 Entry\ count]
 					for_n $c {
 						int32 number
 						int16 smaller_number
@@ -1292,7 +1292,7 @@ proc Recursive_RPN {{parent_precedence 15}} {
 					int32 Unknown
 					hex 8 Null
 					set b [uint32 "Offset in data"]
-					set c [uint32 Length]
+					set c [uint32 "Section data size"]
 					set d [pos]
 					goto $dataStart
 					move $dataOffset
@@ -1320,7 +1320,7 @@ proc Recursive_RPN {{parent_precedence 15}} {
 									move [lindex $pageOffsets $page]
 									incr page
 									section -collapsed Page\ $page {
-										set count [uint32 line\ count]
+										set count [uint32 Line\ count]
 										for_n $count {
 											section -collapsed Line {
 												int32 Unknown

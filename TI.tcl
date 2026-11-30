@@ -2,21 +2,23 @@
 # Version 2.0
 # (c) 2021-2026 LogicalJoe
 # .types = (
-# .73e, 73d, 73g, 73i, 73l, 73m, 73n, 73p, 73s, 73t, 73v, 73w, 73y, 73z,
-# .82b, 82d, 82g, 82i, 82l, 82m, 82n, 82p, 82s, 82t, 82w, 82y, 82z,
-# .83b, 83c, 83d, 83g, 83i, 83l, 83m, 83n, 83p, 83s, 83t, 83w, 83y, 83z,
-# .8xb, 8xc, 8xd, 8xe, 8xg, 8xi, 8xl, 8xm, 8xn, 8xo, 8xp, 8xs, 8xt, 8xv, 8xw, 8xy, 8xz,
-# .85b, 85c, 85d, 85g, 85i, 85k, 85l, 85m, 85n, 85p, 85r, 85s, 85t, 85v, 85w, 85y, 85z,
-# .86b, 86c, 86d, 86g, 86i, 86k, 86l, 86m, 86n, 86p, 86r, 86s, 86t, 86v, 86w, 86y, 86z,
-# .89a, 89c, 89d, 89e, 89f, 89g, 89i, 89l, 89m, 89p, 89r, 89s, 89t, 89x, 89y, 89z,
-# .92a, 92b, 92c, 92d, 92e, 92f, 92g, 92i, 92l, 92m, 92p, 92r, 92s, 92t, 92x, 92y,
-# .9xa, 9xc, 9xd, 9xe, 9xf, 9xg, 9xi, 9xl, 9xm, 9xp, 9xq, 9xr, 9xs, 9xt, 9xx, 9xy, 9xz,
-# .v2a, v2c, v2d, v2e, v2f, v2g, v2i, v2l, v2m, v2p, v2q, v2r, v2s, v2t, v2x, v2y, v2z,
-# .8cq, 8eq, 8xq,
-# .73k, 8ck, 8ek, 8xk, 89k, 9xk,
-# .73u, 82u, 86u, 89u, 8cu, 8eu, 8pu, 8xu, 8yu, 9xu, v2u,
+# .42g, 42k, 42l, 42s, 42u,
+# .43u,
+# .     73b, 73c, 73d, 73e,      73g,      73i,      73l, 73m, 73n,      73p,      73s, 73t, 73v, 73w, 73y,      73z,
+# .     82b,      82d,           82g,      82i,      82l, 82m, 82n,      82p,      82s, 82t,      82w, 82y,      82z,
+# .     83b, 83c, 83d,           83g,      83i,      83l, 83m, 83n,      83p,      83s, 83t,      83w, 83y,      83z,
+# .     8xb, 8xc, 8xd, 8xe,      8xg,      8xi,      8xl, 8xm, 8xn, 8xo, 8xp,      8xs, 8xt, 8xv, 8xw, 8xy,      8xz,
+# .     85b, 85c, 85d, 85e,      85g,      85i, 85k, 85l, 85m, 85n,      85p, 85r, 85s, 85t, 85v, 85w, 85y,      85z,
+# .     86b, 86c, 86d, 86e,      86g,      86i, 86k, 86l, 86m, 86n,      86p, 86r, 86s, 86t, 86v, 86w, 86y,      86z,
+# .89a, 89b, 89c, 89d, 89e, 89f, 89g, 89h, 89i,      89l, 89m, 89n,      89p, 89r, 89s, 89t,           89x, 89y, 89z,
+# .92a, 92b, 92c, 92d, 92e, 92f, 92g, 92h, 92i,      92l, 92m, 92n,      92p, 92r, 92s, 92t,           92x, 92y, 92z,
+# .9xa, 9xb, 9xc, 9xd, 9xe, 9xf, 9xg, 9xh, 9xi,      9xl, 9xm, 9xn,      9xp, 9xr, 9xs, 9xt,           9xx, 9xy, 9xz,
+# .v2a, v2b, v2c, v2d, v2e, v2f, v2g, v2h, v2i,      v2l, v2m, v2n,      v2p, v2r, v2s, v2t,           v2x, v2y, v2z,
+# .73q, 8cq, 8eq, 8xq, 89q, 92q, 9xq, v2q,
+# .73k, 8ck, 8ek, 8xk, 89k, 9xk, v2k,
+# .73u, 82u, 86u, 89u, 8cu, 8eu, 8pu, 8xu, 8yu, 92u, 9xu, v2u,
 # .b83, b84, tig, tib,
-# .8ca, 8cb, 8cg, 8ci, 8xidl);
+# .8ca, 8cb, 8cg, 8ci, idl, 8xidl, clk, fol, dvi, cbl);
 
 variable CurDir [file dirname [file normalize [info script]]]
 
@@ -27,10 +29,9 @@ if {[info comm hf_min_version_required] ne ""} {
 	return
 }
 
-proc len_field {{title Data}} {
-	set	s [uint16]
-	entry	"$title length" $s\ byte[expr $s-1?"s":""] 2 [expr [pos]-2]
-	return	$s
+proc len_field {{l Data} {w 2}} {
+	entry "$l length" [set s [uint[expr $w*8]]]\ byte[expr $s-1?"s":""] $w [expr [pos]-$w]
+	set s
 }
 
 proc 85fontmap {s} { return $s }
@@ -645,8 +646,8 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 		0x03 -
 		0x06 -
 		0x07 {
-			set	Width [uint8 "Width"]
-			set	Height [uint8 "Height"]
+			set	Width [uint8 "Column count"]
+			set	Height [uint8 "Row count"]
 			for {set a 0} {$a<$Width*$Height} {incr a} {
 				read85Numb "[expr 1+$a/$Width] [expr 1+$a%$Width]"
 			}
@@ -791,7 +792,7 @@ proc Z80readBody {datatype {magic "**TI83F*"} {defaultLen 0}} {
 	}
 	if { $magic == "**TI82**" } {
 		if {$datatype>0x0A && $datatype<0x0E} {
-			incr datatype 4
+			set datatype [format 0x%02X [expr {$datatype + 4}]]
 		}
 	}
 
@@ -815,8 +816,8 @@ proc Z80readBody {datatype {magic "**TI83F*"} {defaultLen 0}} {
 			}
 		}
 		0x02 {
-			set	Width [uint8 "Width"]
-			set	Height [uint8 "Height"]
+			set	Width [uint8 "Column count"]
+			set	Height [uint8 "Row count"]
 			for {set a 0} {$a<$Width*$Height} {incr a} {
 				readZ80Numb "[expr 1+$a/$Width] [expr 1+$a%$Width]"
 			}
@@ -883,7 +884,7 @@ proc getNameZ80 {title type length {magic ""}} {
 	}
 	if {$magic == "**TI82**"} {
 		if {$type>0x0A && $type<0x0E} {
-			incr type 4
+			set type [format 0x%02X [expr {$type + 4}]]
 		}
 	}
 	if {[info comm $bint] ne ""} {
@@ -965,7 +966,7 @@ proc SysTab {size magic} {
 	hex	1 "Page"
 	section -collapsed "Name" {
 		if {$type in {0x01 0x05 0x06 0x0D 0x15 0x17}} {
-			set	length [uint8 "Name length"]
+			set	length [len_field "Name field" 1]
 		} else {
 			set	length 3
 		}
@@ -1016,7 +1017,7 @@ if {$magic=="**TIFL**" && [file exists [file join $CurDir TI-flash.tcl]]} {
 		section Entry
 		section "Metadata" {
 			sectionvalue "16 bytes"
-			set	bodyOffset [uint32 "Offset to data"]
+			set	bodyOffset [uint32 "Body offset"]
 			move	8
 			set	datatype [hex 1]
 			move	-9
@@ -1036,17 +1037,17 @@ if {$magic=="**TIFL**" && [file exists [file join $CurDir TI-flash.tcl]]} {
 					bytes [expr [len]-84] Data
 				} else {
 					if {$datatype == 0x04} {
-						uint16 "CBL list elements"
+						uint16 "CBL list element count"
 						hex 2 Reserved
 					} elseif {$datatype == 0x06} {
-						uint16 "CBL mat rows"
-						uint16 "CBL mat columns"
+						uint16 "CBL mat row count"
+						uint16 "CBL mat column count"
 					} else {
 						hex 2 Reserved
 						hex 2 Reserved
 					}
 					big_endian
-					set Size [uint16 Data\ length]
+					set Size [len_field]
 					little_endian
 					68KreadBody $datatype $name $Size
 					sectionvalue [expr $Size+8]\ bytes
@@ -1059,13 +1060,13 @@ if {$magic=="**TIFL**" && [file exists [file join $CurDir TI-flash.tcl]]} {
 		endsection
 	}
 	endsection
-	uint32	"File length"
+	uint32	"File size"
 	hex	2 "Body section magic"
 } elseif {$magic in {"**TI73**" "**TI82**" "**TI83**" "**TI83F*" "**TI85**" "**TI86**"}} {
 	hex 2 "Descriptor"
 	entryd "Owner prod ID" [hex 1] 1 $ProdIDs
 	ascii 42 "Comment"
-	set filesize [len_field Variables]
+	set filesize [uint16 "Variables section size"]
 	section "Variables"
 	whiless $filesize {
 		section Entry
@@ -1095,7 +1096,7 @@ if {$magic=="**TIFL**" && [file exists [file join $CurDir TI-flash.tcl]]} {
 				len_field
 				if {$magic in {"**TI85**" "**TI86**"}} {
 					set typeName [entryd "Type" [hex 1] 1 [TITypeDict $magic]]
-					set namelen [uint8 Name\ length]
+					set namelen [len_field Name 1]
 					if $namelen {
 						set name [string map {\xC1 θ} [ascii $namelen]]
 						entry Name $name $namelen [expr [pos]-$namelen]

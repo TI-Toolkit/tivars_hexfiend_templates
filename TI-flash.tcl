@@ -1,4 +1,4 @@
-# TI graphing calculator flash file parser Hex Fiend template
+# TI graphing calculator flash file parser Hex Fiend template include
 # Version 1.2
 # (c) 2021-2026 LogicalJoe
 # .hidden = true;
@@ -175,12 +175,12 @@ proc Field_Names {value} {
 	}]
 }
 
-proc Get_Field_Size {value} {
+proc Get_Field_Size {value {label "Field data size"}} {
 	return [switch -- $value {
-		13	{set	x [hex 1 "Size"]}
-		14	{set	x [hex 2 "Size"]}
-		15	{set	x [hex 4 "Size"]}
-		default	{set	x $value}
+		13	{set x [hex 1 $label]}
+		14	{set x [hex 2 $label]}
+		15	{set x [hex 4 $label]}
+		default	{set x $value}
 	}]
 }
 
@@ -209,7 +209,7 @@ proc readAsciiHex {size {name ""}} {
 proc readTIHex {} {
 	section "TI-Hex record" {
 		uint8
-		set size [readAsciiHex 1 Size]
+		set size [readAsciiHex 1 "Data byte count"]
 		set address [readAsciiHex 2 Address]
 		set type [readAsciiHex 1]
 		entryd "Record type" $type 2 [dict create 0x00 Data 0x01 EOF 0x02 Page]
@@ -228,6 +228,16 @@ proc readExtendedFormat {fieldSize} {
 	move -3
 	if {$r=="eZ8"} { # eZ80
 		section -collapsed "Data"
+		move 18
+		set main [uint24]
+		move -21
+		# this is an artificial check to avoid parsing known prototype app headers
+		set prodHeader [expr $main%6?0:1]
+		if {!$prodHeader} {
+			bytes $fieldSize "Body"
+			endsection
+			return
+		}
 		section "Additional structure" {
 			ascii 3 "eZ8"
 			ascii 9 "Name"
@@ -254,19 +264,20 @@ proc readExtendedFormat {fieldSize} {
 				MaskRead $Flags 128 Reserved
 			}
 			uint24l "BSS size"
-			uint24l "Main" [set main [uint24]]
-			uint24l "Initialized location"
-			uint24l "Initialized size"
-			uint24l "Entry"
-			uint24l "Language"
-			uint24l "ExecLib"
+			uint24l "Main offset"
+			uint24l "Initialized data offset"
+			uint24l "Initialized data size"
+			uint24l "Entry offset"
+			uint24l "Language offset"
+			uint24l "ExecLib offset"
 			set copy [uint24]
 			set a [pos]
 			goto [expr $start + $copy]
 			set copys [cstr ascii]
 			goto $a
 			entry Copyright [format "0x%06X %s" $copy $copys] 3 [expr [pos]-3]
-			uint24l "Reserved"
+			# only used in EasyData; points to a table of device and vendor IDs
+			uint24l "USB auto-launch table offset"
 		}
 		section -collapsed "Relocation table" {
 			while {[pos] < $start + $main} {
@@ -294,8 +305,8 @@ proc readExtendedFormat {fieldSize} {
 			hex 4 "RAM data size (data + BSS)"
 			set main [hex 4 "Offset to code segment"]
 			set initial [hex 4 "Offset to initialized data table"]
-			set initialSize [hex 4 "Length of initialized data table"]
-			set a [hex 4 "Length of optional header"]
+			set initialSize [hex 4 "Initialized data table size"]
+			set a [hex 4 "Optional header size"]
 			if $a {
 				bytes $a "Optional header"
 			} else {
@@ -331,7 +342,8 @@ proc readCertField {} {
 	set field_id [format "%03X" [expr $field>>4]]
 	set field_size [expr $field & 15]
 	section [Field_Names $field_id] {
-		entry "Field" $field_id 2 [expr [pos]-2]
+		entry "Field ID" 0x$field_id 2 [expr [pos]-2]
+		entry "Field size code" [format "0x%01X" $field_size] 2 [expr [pos]-2]
 		set field_size_ext [Get_Field_Size $field_size]
 
 		if {$field_size_ext != 0} {
@@ -370,7 +382,7 @@ entryd "Object type" $objType 1 [dict create 0x88 "Intel MCS object"]
 set isIntelHex [expr $objType == 0x88 && $Flags & 1]
 
 hex 4 "Date" ;# supposed to be DDMMYYYY
-set namesize [uint8 "Name length"]
+set namesize [len_field Name 1]
 entry "Name" [if {$namesize} {ascii $namesize}] 31 [expr {[pos] - $namesize}]
 move -$namesize
 move 31
@@ -393,8 +405,7 @@ while {[uint8] != 0} {
 goto $b
 move 25
 entryd "Owner prod ID" [hex 1] 1 $ProdIDs
-set datasize [uint32]
-entry "Data size" $datasize 4 [expr [pos]-4]
+set datasize [len_field Data 4]
 
 section	"Data" {
 	set start [pos]

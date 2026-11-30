@@ -387,7 +387,7 @@ set	BAZIC_62 [dict create \
 	0x2D "\[n1]" \
 	0x2E "\[xhat2]" \
 	0x2F "\[Sx2]" \
-	0X30 "\[n2]" \
+	0x30 "\[n2]" \
 	0x31 "\[Sxp]" \
 	0x32 "\[lower]" \
 	0x33 "\[upper]" \
