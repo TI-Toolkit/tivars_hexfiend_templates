@@ -147,7 +147,7 @@ proc ReadAppVar {datasize} {
 						}
 						for {set a 1} {$a <= $items} {incr a} {
 							section -collapsed "Element $a" {
-								sectionvalue [set properties [hex 1 Properties]]
+								sectionvalue [set properties [hex 1]]
 								MaskRead $properties 1 {1 "Soft-wrapped" 0 "Not soft-wrapped"}
 								MaskRead $properties 2 {1 "Left-justified" 0 "No left-justify flag"}
 								MaskRead $properties 4 {1 "Right-justified" 0 "No right-justify flag"}
@@ -315,8 +315,7 @@ proc ReadAppVar {datasize} {
 		hex 1 Reserved
 
 		section -collapsed "Column Decimal settings" {
-			sectionvalue [hex 13]
-			move -13
+			sectionvalue [hex_peek 0 13]
 			for {set a 1} {$a < 27} {incr a} {
 				set b [expr {$a % 2 ? [uint8] : $b << 4}]
 				entryd "Column [format "%c" [expr 64+$a]]" [expr $b>>4&15] 1 [dict create 0 Fix\ 0 1 Fix\ 1 2 Fix\ 2 3 Fix\ 3 4 Fix\ 4 5 Fix\ 5 10 Float]

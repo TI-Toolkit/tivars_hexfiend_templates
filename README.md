@@ -7,8 +7,8 @@ These binary templates are designed for TI-Z80 and TI-68k calculators:
 Files with extensions matching `/\.(73|8[23x569]|9[2x]|v2)./i` are supported.
 
 `TI.tcl` is the main template: it includes all files as avaliable.  
-The `BAZIC/` directory contains files relating to TI-BASIC detokenization.  
-`TI ROM checksums.tcl` contains algorithms to verify integrity of ROM dumps.
+`TI ROM checksums.tcl` contains algorithms to verify integrity of ROM dumps.  
+`BAZIC/` contains TI-BASIC detokenizers, the 68k RPN decoder, and community assembly header parsers.
 
 ## Installation
 
@@ -25,4 +25,5 @@ Hex Fiend is avaliable [here](https://github.com/HexFiend/HexFiend).
 January 8, 2023 - First private release  
 August 26, 2023 - First public release  
 June 16, 2023 - Version 2.0  
-May 11, 2025 - Full 68k support
+May 11, 2025 - Full 68k support  
+December 5, 2026 - 68k RPN parser 3.0

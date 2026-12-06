@@ -59,12 +59,12 @@ proc BAZIC {len {magic ""}} {
 	}
 }
 
-foreach a {ReadAppVar 68KRPN} {
+foreach a {ReadAppVar Read68kVar} {
 	set b [file join $CurDir $a.tcl]
 	if [file exists $b] {
 		source	$b
 	} else {
-		proc $a {len {a}} {
+		proc $a {len {a ""}} {
 			if $len {
 				bytes	$len Data
 			} else {
@@ -74,10 +74,17 @@ foreach a {ReadAppVar 68KRPN} {
 	}
 }
 
+proc hex_peek {{offset 0} {count 1}} {
+	set saved_position [pos]
+	move $offset
+	set value [hex $count]
+	goto $saved_position
+	return $value
+}
+
 proc ReadAsm83 {datalen {magic "**TI83F*"}} {
 	if {$datalen < 2} { return 0 }
-	set assembly [hex 2]
-	move -2
+	set assembly [hex_peek 0 2]
 	if {$magic != "**TI83F*" || $assembly ni {0xBB6D 0xEF69 0xEF7B}} { return 0 }
 	section -collapsed Code {
 		hex 2 "Asm token"
@@ -91,8 +98,7 @@ proc ReadAsm83 {datalen {magic "**TI83F*"}} {
 }
 proc ReadAsm85 {datalen magic datatype} {
 	if {$magic != "**TI86**" || $datatype != 0x12 || $datalen < 2} { return 0 }
-	set assembly [hex 2]
-	move -2
+	set assembly [hex_peek 0 2]
 	if {$assembly != 0x8E28} { return 0 }
 	section -collapsed Code { bytes $datalen Assembly }
 	return 1
@@ -349,8 +355,7 @@ proc readZ80Numb {{index ""} {magic "**TI83F*"}} {
 		return $n
 	}
 
-	set a [hex 1]
-	move -1
+	set a [hex_peek]
 	if ![hex 9] {
 		entry Real DNE 9 [expr [pos]-9]
 		sectionvalue DNE
@@ -625,7 +630,7 @@ proc 68KreadBody {datatype varName {defaultLen 0}} {
 		0x13 -
 		0x1C -
 		0x21 {
-			68KRPN	$defaultLen $varName
+			Read68kVar $defaultLen $varName
 		}
 		default { bytes $defaultLen Data }
 	}
@@ -687,8 +692,7 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 				set firstword 1
 				set firstbyte 1
 				if {$datalen > 1} {
-					set firstword [hex 2]
-					move -2
+					set firstword [hex_peek 0 2]
 				}
 				if $datalen {
 					set firstbyte [uint8]
@@ -1018,9 +1022,7 @@ if {$magic=="**TIFL**" && [file exists [file join $CurDir TI-flash.tcl]]} {
 		section "Metadata" {
 			sectionvalue "16 bytes"
 			set	bodyOffset [uint32 "Body offset"]
-			move	8
-			set	datatype [hex 1]
-			move	-9
+			set	datatype [hex_peek 8]
 			set	name [ascii 8 [expr $datatype==0x1D?"ROM version":"Name"]]
 			set	typeName [entryd "Type" [hex 1] 1 [TITypeDict $magic]]
 			# Backup attributes are allegedly only used by TiLP in TI-89 "backup groups"
