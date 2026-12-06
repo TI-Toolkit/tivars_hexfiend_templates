@@ -34,45 +34,32 @@ proc len_field {{l Data} {w 2}} {
 	set s
 }
 
-proc 85fontmap {s} { return $s }
-
-foreach a {BAZIC83 BAZIC85 BAZIC81 BAZIC73} {
-	set b [file join $CurDir BAZIC $a.tcl]
-	if [file exists $b] {
-		source	$b
-	} else {
-		proc $a {len {a a}} {
-			if $len {
-				bytes	$len Code
-			} else {
-				entry	Code ""
-			}
-		}
+proc require_parser {command path} {
+	if {[info comm $command] eq ""} {
+		variable CurDir
+		uplevel #0 [list source [file join $CurDir $path]]
 	}
 }
 
-proc BAZIC {len {magic ""}} {
+proc BAZIC {len {magic "**TI83F*"}} {
 	if {$magic == "**TI73**"} {
+		require_parser BAZIC73 BAZIC/BAZIC73.tcl
 		BAZIC73 $len
 	} else {
+		require_parser BAZIC83 BAZIC/BAZIC83.tcl
 		BAZIC83 $len
 	}
 }
 
-foreach a {ReadAppVar Read68kVar} {
-	set b [file join $CurDir $a.tcl]
-	if [file exists $b] {
-		source	$b
+proc ReadAppVar {datasize} {
+	if {$datasize} {
+		bytes $datasize Data
 	} else {
-		proc $a {len {a ""}} {
-			if $len {
-				bytes	$len Data
-			} else {
-				entry	Data ""
-			}
-		}
+		entry Data ""
 	}
 }
+set b [file join $CurDir ReadAppVar.tcl]
+if {[file exists $b]} { source $b }
 
 proc hex_peek {{offset 0} {count 1}} {
 	set saved_position [pos]
@@ -472,7 +459,7 @@ proc readGDB {} {
 				MaskRead $Flags 64 {1 "Used in last graph" 0 "Not used in last graph"}
 				MaskRead $Flags 128 {1 "Link transfer flag" 0 "!Link transfer flag"}
 			}
-			BAZIC83	[len_field Code]
+			BAZIC [len_field Code]
 		}
 	}
 	endsection
@@ -564,6 +551,7 @@ proc read85GDB {type {magic "**TI86**"}} {
 	set functions [uint8 "Equation count"]
 	section Equations
 	for_n $functions {
+		require_parser BAZIC85 BAZIC/BAZIC85.tcl
 		section Equation
 		section -collapsed Flags {
 			set Flags [hex 1]
@@ -630,6 +618,7 @@ proc 68KreadBody {datatype varName {defaultLen 0}} {
 		0x13 -
 		0x1C -
 		0x21 {
+			require_parser Read68kVar Read68kVar.tcl
 			Read68kVar $defaultLen $varName
 		}
 		default { bytes $defaultLen Data }
@@ -664,12 +653,16 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 				read85Numb [expr $a+1]
 			}
 		}
-		0x0A { BAZIC85 [len_field Code] $magic }
+		0x0A {
+			require_parser BAZIC85 BAZIC/BAZIC85.tcl
+			BAZIC85 [len_field Code] $magic
+		}
 		0x0C {
 			set datalen [len_field Code]
 			set linenumber 0
 			if {![ReadAsm85 $datalen $magic $datatype]} {
 				if {$datalen} {
+					require_parser 85fontmap BAZIC/BAZIC85.tcl
 					set dataStart [pos]
 					set sections [split [encoding convertfrom iso8859-1 [bytes $datalen]] \xD6]
 					foreach line $sections {
@@ -710,6 +703,7 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 						set start [pos]
 						set linenumber 0
 						if $datalen {
+							require_parser 85fontmap BAZIC/BAZIC85.tcl
 							set sections [split [str $datalen isolatin1] \xD6]
 							foreach line $sections {
 								incr linenumber
@@ -726,6 +720,7 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 
 					}
 				} else {
+					require_parser BAZIC85 BAZIC/BAZIC85.tcl
 					BAZIC85 $datalen $magic
 				}
 			}
@@ -877,11 +872,10 @@ proc Z80readBody {datatype {magic "**TI83F*"} {defaultLen 0}} {
 }
 
 proc getNameZ80 {title type length {magic ""}} {
-	variable CurDir
 	set start [pos]
-	set bint BAZIC83_GetToken
+	set decoder BAZIC83
 	if {$magic == "**TI73**"} {
-		set bint BAZIC73_GetToken
+		set decoder BAZIC73
 		if {$type==0x1A} {
 			set type 0x15
 		}
@@ -891,46 +885,47 @@ proc getNameZ80 {title type length {magic ""}} {
 			set type [format 0x%02X [expr {$type + 4}]]
 		}
 	}
-	if {[info comm $bint] ne ""} {
-		switch -- $type {
-			0x01 -
-			0x0D {
-				int8
-				set a [hex 1]
-				move -2
-				if {$a < 6} {
-					set name [$bint [hex 1]]
-				} elseif {($a == 0x40) && $magic in {"**TI73**" "**TI83F*"}} {
-					set name "|LIDList"
-				} else {
-					set name [string map {[ θ ] |L} [ascii $length]]
-				}
+	set bint ${decoder}_GetToken
+	switch -- $type {
+		0x01 -
+		0x0D {
+			int8
+			set a [hex 1]
+			move -2
+			if {$a < 6} {
+				require_parser $bint BAZIC/$decoder.tcl
+				set name [$bint [hex 1]]
+			} elseif {($a == 0x40) && $magic in {"**TI73**" "**TI83F*"}} {
+				set name "|LIDList"
+			} else {
+				set name [string map {[ θ ] |L} [ascii $length]]
 			}
-			0x05 -
-			0x06 -
-			0x15 -
-			0x17 -
-			0x26 {
-				# crude font mapping
-				set name [string map {[ θ} [ascii $length]]
-			}
-			0x0F -
-			0x10 -
-			0x11 {
-				array set r {0x0F Window 0x10 RclWindow 0x11 TblSet}
-				set name [ascii $length]
-				set name [expr {$name==""?$r($type):"$name ($r($type))"}]
-			}
-			0x1A {
-				# first name byte should be 03Ch
-				# then should be 0EF50h + [uint8], but no arbitrary detok
-				int8
-				set name Image[expr ([uint8]+1)%10]
-			}
-			default { set name [$bint [hex 1]] }
 		}
-	} else {
-		set name [string map {[ θ ] |L} [ascii $length]]
+		0x05 -
+		0x06 -
+		0x15 -
+		0x17 -
+		0x26 {
+			# crude font mapping
+			set name [string map {[ θ} [ascii $length]]
+		}
+		0x0F -
+		0x10 -
+		0x11 {
+			array set r {0x0F Window 0x10 RclWindow 0x11 TblSet}
+			set name [ascii $length]
+			set name [expr {$name==""?$r($type):"$name ($r($type))"}]
+		}
+		0x1A {
+			# first name byte should be 03Ch
+			# then should be 0EF50h + [uint8], but no arbitrary detok
+			int8
+			set name Image[expr ([uint8]+1)%10]
+		}
+		default {
+			require_parser $bint BAZIC/$decoder.tcl
+			set name [$bint [hex 1]]
+		}
 	}
 	goto $start
 	entry $title $name $length [pos]
@@ -1009,8 +1004,8 @@ if {[len] < 8} {
 }
 set	magic [ascii 8 Magic]
 
-if {$magic=="**TIFL**" && [file exists [file join $CurDir TI-flash.tcl]]} {
-	source	[file join $CurDir TI-flash.tcl]
+if {$magic=="**TIFL**"} {
+	source [file join $CurDir TI-flash.tcl]
 } elseif {$magic in {"**TI89**" "**TI92**" "**TI92P*"}} {
 	hex	2 "Version"
 	ascii	8 "Directory"
@@ -1164,6 +1159,7 @@ if {$magic=="**TIFL**" && [file exists [file join $CurDir TI-flash.tcl]]} {
 			set name $name[format %c [expr $a<86?$a+32:$a==115?952:$a>86?$a-24:20]]
 		}
 		entry Name $name 8 [expr [pos]-8]
+		source [file join $CurDir BAZIC BAZIC81.tcl]
 		BAZIC81 $size
 		CheckSum 12 [pos]
 	} elseif {$type == 0xB && [len] == 0x2000} {
