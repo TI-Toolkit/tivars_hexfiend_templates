@@ -1,8 +1,8 @@
 # TI graphing calculator file parser Hex Fiend template
-# Version 2.0
+# Version 2.1
 # (c) 2021-2026 LogicalJoe
 # .types = (
-# .42g, 42k, 42l, 42s, 42u,
+# .42g, 42k, 42l, 42s, 42u, c2u,
 # .43u,
 # .     73b, 73c, 73d, 73e,      73g,      73i,      73l, 73m, 73n,      73p,      73s, 73t, 73v, 73w, 73y,      73z,
 # .     82b,      82d,           82g,      82i,      82l, 82m, 82n,      82p,      82s, 82t,      82w, 82y,      82z,
@@ -132,7 +132,7 @@ proc for_n {n b {a 0}} {
 	}
 }
 
-set	ProdIDs [dict create \
+variable ProdIDs [dict create \
 	0x01 "TI-92 Plus" \
 	0x02 "TI-73" \
 	0x03 "TI-89" \
@@ -149,7 +149,7 @@ set	ProdIDs [dict create \
 
 proc TITypeDict {device} {
 	if {[string is integer -strict $device]} { set device [format 0x%02X $device] }
-	# 0x27 is the request ID for 0x25
+	# flash 0x27 is the request ID for 0x25
 	set flash {
 		0x23 OS 0x24 {Flash Application} 0x25 Certificate 0x26 ID-List
 		0x27 {Certificate Memory} 0x28 {Unit Certificate}
@@ -219,6 +219,18 @@ proc TITypeDict {device} {
 			0x07 String 0x08 List 0x0A Setup 0x0D {Normal data list}
 			0x1F {Full Directory} 0x23 OS 0x29 {User Flash Application}
 			0x2A {Archive record} 0xF0 Information
+		} }
+		**CBL2** {
+			return [dict merge [TITypeDict 0x42] {
+				0x01 DMSupPgm 0x02 FlashApp 0x03 Program 0x04 DMSupApp
+				0x09 DMProgram 0x0B DMFlash 0x0C Sample
+			}]
+		}
+		**TICBL* { return {
+			0x11 DMSupPgm 0x22 FlashApp 0x23 BaseCode 0x29 DMFlash
+			0x33 Program 0x44 DMSupApp 0x77 DMStrTbl 0x88 DMDatTbl
+			0x99 DMProgram 0xAA DMSetup 0xBB DMFlash 0xCC Sample
+			0xDD List
 		} }
 		0x43 { return {0x1F {Full Directory} 0x23 OS 0xF0 Information} }
 		default { return {} }
@@ -700,7 +712,7 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 							incr datalen -1
 						}
 
-						set start [pos]
+						set curPos [pos]
 						set linenumber 0
 						if $datalen {
 							require_parser 85fontmap BAZIC/BAZIC85.tcl
@@ -710,9 +722,9 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 								if {$line==""} {
 									entry "Line $linenumber" ""
 								} else {
-									entry "Line $linenumber" [85fontmap $line] [string length $line] $start
+									entry "Line $linenumber" [85fontmap $line] [string length $line] $curPos
 								}
-								incr start [expr [string length $line]+1]
+								incr curPos [expr [string length $line]+1]
 							}
 						} else {
 							entry "Line 1" ""
@@ -776,6 +788,9 @@ proc 85readBody {datatype magic {defaultLen 0}} {
 		default { bytes $defaultLen Data }
 	}
 	endsection
+	if $defaultLen {
+		goto [expr $start+$defaultLen]
+	}
 }
 
 proc Z80readBody {datatype {magic "**TI83F*"} {defaultLen 0}} {
@@ -864,6 +879,66 @@ proc Z80readBody {datatype {magic "**TI83F*"} {defaultLen 0}} {
 			bytes	[expr $datalen-1] "Data"
 		}
 		default { bytes $defaultLen Data }
+	}
+	endsection
+	if $defaultLen {
+		goto [expr $start+$defaultLen]
+	}
+}
+
+proc CBL2readBody {datatype {magic "**TICBL*"} {defaultLen 0}} {
+	section -collapsed Data
+	if {!$defaultLen} {
+		endsection
+		return
+	}
+	set start [pos]
+	if {$magic == "**TICBL*"} {
+		switch -- $datatype {
+			0x11 - 0x33 - 0x99 { set datatype 0x01 }
+			0x22 - 0x44 - 0xBB { set datatype 0x02 }
+			0x77 { set datatype 0x07 }
+			0x88 { set datatype 0x08 }
+			0xAA { set datatype 0x0A }
+			0xCC { set datatype 0x0C }
+			0xDD { set datatype 0x0D }
+			default { set datatype -1 }
+		}
+	}
+
+	switch -- $datatype {
+		0x01 - 0x03 - 0x09 {
+			# this is a tokenized entry but apparently the wrapper omits the parent model so we can't detokenize it
+			bytes $defaultLen "Program data"
+		}
+		0x02 - 0x04 - 0x0B {
+			if {$defaultLen < 2 || [string range [hex_peek 0 2] 0 4] ni {0x800 0x810}} {
+				bytes $defaultLen "Flash data"
+			} else {
+				set limit [expr {[pos]+$defaultLen}]
+				require_parser readCertField TI-flash.tcl
+				section "Flash image" {
+					while {[pos]+2 <= $limit && [hex_peek 0 2] != 0xFFFF} {
+						if {[readCertField $limit] in {022 023}} { break }
+					}
+					if {[pos] < $limit} { bytes [expr {$limit-[pos]}] "Var remainder" }
+				}
+			}
+		}
+		0x07 {
+			for {set a 20} {$a <= $defaultLen} {incr a 20} {
+				str 20 isolatin1 [expr $a/20]
+			}
+		}
+		0x08 - 0x0A - 0x0D {
+			set count [expr {$defaultLen / 4}]
+			for {set i 1} {$i <= $count} {incr i} { float $i }
+		}
+		0x0C { bytes $defaultLen "Sample data" }
+		default { bytes $defaultLen Data }
+	}
+	if {[pos] < $start+$defaultLen} {
+		bytes [expr {$start+$defaultLen-[pos]}] "Partial data"
 	}
 	endsection
 	if $defaultLen {
@@ -1006,6 +1081,7 @@ set	magic [ascii 8 Magic]
 
 if {$magic=="**TIFL**"} {
 	source [file join $CurDir TI-flash.tcl]
+	ReadFlashVar
 } elseif {$magic in {"**TI89**" "**TI92**" "**TI92P*"}} {
 	hex	2 "Version"
 	ascii	8 "Directory"
@@ -1023,7 +1099,25 @@ if {$magic=="**TIFL**"} {
 			# Backup attributes are allegedly only used by TiLP in TI-89 "backup groups"
 			# https://github.com/debrouxl/tilibs/blob/master/libtifiles/trunk/src/tifiles.h#L69-L72
 			entryd	Attribute [hex 1] 1 [dict create 0x01 Locked 0x02 Protected 0x03 Archived 0x1D "Backup none" 0x26 "Backup Locked" 0x27 "Backup Archived"]
-			uint16	"Directory item count"
+			if {$datatype == 0x1F} {
+				uint16 "Directory item count"
+			} elseif {$datatype == 0x1D} {
+				hex 2 Reserved
+			} else {
+				entryd Version [hex 1] 1 [dict create \
+					0x00 {TI-92} \
+					0x01 {Parameter format} \
+					0x02 {Internal tags} \
+					0x03 {AMS 1.00+} \
+					0x04 {TI-89} \
+					0x05 {Third-party app} \
+					0x06 {AMS 2.04+} \
+					0x07 {AMS 2.06+} \
+					0x08 {AMS 2.08+} \
+					0x09 {TI-89 Titanium} \
+					0x0A {AMS 3.10+}]
+				hex 1 Reserved
+			}
 		}
 		sectionname $typeName\ entry
 		if {$datatype!=0x1F} {
@@ -1059,21 +1153,22 @@ if {$magic=="**TIFL**"} {
 	endsection
 	uint32	"File size"
 	hex	2 "Body section magic"
-} elseif {$magic in {"**TI73**" "**TI82**" "**TI83**" "**TI83F*" "**TI85**" "**TI86**"}} {
+} elseif {$magic in {"**TI73**" "**TI82**" "**TI83**" "**TI83F*" "**TI85**" "**TI86**" "**TICBL*" "**CBL2**"}} {
+	set checksumStart 55
 	hex 2 "Descriptor"
 	entryd "Owner prod ID" [hex 1] 1 $ProdIDs
 	ascii 42 "Comment"
-	set filesize [uint16 "Variables section size"]
+	# TI-Connect CE walks to the checksum. Large groups can wrap or store zero.
+	# TICBL2Talk writes name length + payload length + 7: one byte short.
+	uint16 "Variables section size"
 	section "Variables"
-	whiless $filesize {
+	while {[pos] < [len]-2} {
 		section Entry
 		set name ""
 		set typeName ""
 		set bodyOffset [uint16 "Body offset"]
 		set headStart [pos]
-		int16
-		set datatype [hex 1]
-		move -3
+		set datatype [hex_peek 2]
 		section "Metadata" {
 			if {
 			$datatype == 0x0F && $magic == "**TI82**" ||
@@ -1090,12 +1185,16 @@ if {$magic=="**TIFL**"} {
 					uint16 -hex "Address of data 2"
 				}
 			} else {
-				len_field
-				if {$magic in {"**TI85**" "**TI86**"}} {
+				set dataLen [len_field]
+				if {$magic in {"**TI85**" "**TI86**" "**TICBL*" "**CBL2**"}} {
 					set typeName [entryd "Type" [hex 1] 1 [TITypeDict $magic]]
 					set namelen [len_field Name 1]
 					if $namelen {
-						set name [string map {\xC1 θ} [ascii $namelen]]
+						set name [str $namelen isolatin1]
+						if {$magic in {"**TI85**" "**TI86**"}} {
+							require_parser 85fontmap BAZIC/BAZIC85.tcl
+							set name [85fontmap $name]
+						}
 						entry Name $name $namelen [expr [pos]-$namelen]
 					} else {
 						entry Name ""
@@ -1106,11 +1205,14 @@ if {$magic=="**TIFL**"} {
 					if {$bodyOffset > 11} {
 						ReadVer
 						set a [hex 1]
+						# TI-Connect reads bit 7 only, TI-Connect CE reads a boolian
 						entry Archived $a\ [expr $a?"(A":"(Una"]rchived) 1 [expr [pos]-1]
 					}
 				}
-				# some TI-86 files include [garbage] name padding
-				goto [expr $bodyOffset + $headStart]
+				# TICBL2Talk reads sequentially, others can have padding
+				if {$magic != "**TICBL*"} {
+					goto [expr $bodyOffset + $headStart]
+				}
 			}
 		}
 
@@ -1131,21 +1233,33 @@ if {$magic=="**TIFL**"} {
 						entry $label ""
 					}
 				}
-			} elseif {$magic in {"**TI85**" "**TI86**"}} {
-				85readBody $datatype $magic [len_field]
+			} elseif {$magic == "**TICBL*"} { # Windows
+				# TICBL2Talk only checksums the payload
+				set checksumStart [expr {[pos]+2}]
+				CBL2readBody $datatype $magic [len_field]
 			} else {
-				Z80readBody $datatype $magic [len_field]
+				# TIFileSupport uses the metadata length. TI-Connect CE rejects mismatches.
+				len_field
+				if {$magic in {"**TI85**" "**TI86**"}} {
+					85readBody $datatype $magic $dataLen
+				} elseif {$magic == "**CBL2**"} { # Mac
+					CBL2readBody $datatype $magic $dataLen
+				} else {
+					Z80readBody $datatype $magic $dataLen
+				}
 			}
 		}
 
 		sectionname $typeName\ entry
 		sectionvalue [expr {$name==""?"":"$name - "}][expr [pos]-$headStart+2]\ bytes
 		endsection
+		# this Windows wrapper can only contain one object
+		if {$magic == "**TICBL*"} { break }
 	}
 	endsection
-	CheckSum 55 [pos]
+	CheckSum $checksumStart [pos]
 } elseif {$magic=="**TI81**"} {
-	# NUL-terminated magic on DOS; ignored on Mac
+	# NUL is part of the magic on DOS; ignored on Mac
 	hex 1 NUL
 	set type [hex 1]
 	# decimal 11 and 110 :thinking:
@@ -1156,7 +1270,7 @@ if {$magic=="**TIFL**"} {
 		# simplified detok
 		for_n 8 {
 			set a [uint8]
-			set name $name[format %c [expr $a<86?$a+32:$a==115?952:$a>86?$a-24:20]]
+			set name $name[format %c [expr $a<86?$a+32:$a==115?952:$a>86?$a-24:32]]
 		}
 		entry Name $name 8 [expr [pos]-8]
 		source [file join $CurDir BAZIC BAZIC81.tcl]
@@ -1169,10 +1283,10 @@ if {$magic=="**TIFL**"} {
 		bytes eof Data
 	}
 } elseif {[string range $magic 0 3]=="PK\x03\x04"} {
-	# Bundles include a _CHECKSUM file with the sum of CRC32 of all files (lowercase, not zero-padded, ends with CRLF)
+	# Bundles include a _CHECKSUM file with the sum of member CRC32s except its own, modulo 2^32 (lowercase, not zero-padded, ends with CRLF)
 	# and a METADATA file with various info
 	move -8
-	include archives/zip.tcl
+	include archives/ZIP.tcl
 } else {
 	requires 0 0
 }

@@ -125,8 +125,8 @@ proc Field_Names {value} {
 	return [switch -- $value {
 		000	{ set x "Padding" }
 		010	{ set x "Certificate revision" }
-		020	{ set x "Date signature" }
-		022	{ set x "CSE signature" }
+		020	{ set x "Signature (date or image)" }
+		022	{ set x "Signature (app)" }
 		023	{ set x "CE signature" }
 		024	{ set x "CE quick-signature" }
 		032	{ set x "Date stamp" }
@@ -226,14 +226,13 @@ proc readExtendedFormat {fieldSize} {
 	set start [pos]
 	set r [ascii 3]
 	move -3
-	if {$r=="eZ8"} { # eZ80
+	if {$r=="eZ8" && $fieldSize >= 21} { # eZ80
 		section -collapsed "Data"
 		move 18
 		set main [uint24]
 		move -21
 		# this is an artificial check to avoid parsing known prototype app headers
-		set prodHeader [expr $main%6?0:1]
-		if {!$prodHeader} {
+		if {$main < 42 || $main > $fieldSize || $main % 6} {
 			bytes $fieldSize "Body"
 			endsection
 			return
@@ -288,7 +287,7 @@ proc readExtendedFormat {fieldSize} {
 		}
 		bytes [expr $fieldSize-$main] "Body"
 		endsection
-	} elseif {[uint32] == 0x3D537B16} { # 68k
+	} elseif {[uint32] == 0x3D537B16 && $fieldSize >= 58} { # 68k
 		big_endian
 		move -4
 		section -collapsed "Data"
@@ -337,7 +336,8 @@ proc readExtendedFormat {fieldSize} {
 	}
 }
 
-proc readCertField {} {
+proc readCertField {{limit -1}} {
+	if {$limit < 0} { set limit [len] }
 	set field [hex 2]
 	set field_id [format "%03X" [expr $field>>4]]
 	set field_size [expr $field & 15]
@@ -346,13 +346,15 @@ proc readCertField {} {
 		entry "Field size code" [format "0x%01X" $field_size] 2 [expr [pos]-2]
 		set field_size_ext [Get_Field_Size $field_size]
 
-		if {$field_size_ext != 0} {
+		if {$field_id == "807" && !$field_size_ext && [pos] < $limit} {
+			bytes [expr {$limit-[pos]}] "Application data"
+		} elseif {$field_size_ext != 0} {
 			if {$field_id in {800 810 032}} {
 				set a [expr [pos]+$field_size_ext]
 				while {$a > [pos]} {
-					readCertField
+					readCertField $a
 				}
-			} elseif {$field_id == 817} {
+			} elseif {$field_id == 817 && $field_size_ext >= 4} {
 				readExtendedFormat $field_size_ext
 			} elseif {$field_id == "090" && $field_size_ext == 4} {
 				# 68k and eZ80 are both big-endian
@@ -364,113 +366,132 @@ proc readCertField {} {
 			}
 		}
 	}
+	return $field_id
 }
 
+proc ReadFlashVar {} {
+	variable ProdIDs
+	section "Flash Header"
 
-section "Flash Header"
+	entry "BCD Version" "[format %x.%x [uint8] [uint8]]" 2 [expr [pos]-2]
 
-entry "BCD Version" "[format %x.%x [uint8] [uint8]]" 2 [expr [pos]-2]
+	section -collapsed "Flags" {
+		set Flags [hex 1]
+		sectionvalue "$Flags ([MaskRead $Flags 1 {1 "Intel" 0 "Binary"}])"
+		MaskRead $Flags 254 Unused
+	}
+	set objType [hex 1]
+	entryd "Object type" $objType 1 [dict create 0x88 "Intel MCS object"]
+	# both Flags&1 must be set and Object Type must be 0x88 to identify HEX format
+	set isIntelHex [expr $objType == 0x88 && $Flags & 1]
 
-section -collapsed "Flags" {
-	set Flags [hex 1]
-	sectionvalue "$Flags ([MaskRead $Flags 1 {1 "Intel" 0 "Binary"}])"
-	MaskRead $Flags 254 Unused
-}
-set objType [hex 1]
-entryd "Object type" $objType 1 [dict create 0x88 "Intel MCS object"]
-# both Flags&1 must be set and Object Type must be 0x88 to identify HEX format
-set isIntelHex [expr $objType == 0x88 && $Flags & 1]
+	hex 4 "Date" ;# supposed to be DDMMYYYY
+	set namesize [len_field Name 1]
+	entry "Name" [if {$namesize} {ascii $namesize}] 31 [expr {[pos] - $namesize}]
+	move -$namesize
+	move 31
 
-hex 4 "Date" ;# supposed to be DDMMYYYY
-set namesize [len_field Name 1]
-entry "Name" [if {$namesize} {ascii $namesize}] 31 [expr {[pos] - $namesize}]
-move -$namesize
-move 31
+	set OwnerIDs {
+		0x42 "CBL 2/LabPro" 0x43 TI-Presenter
+		0x73 "TI-8\[34] Plus" 0x74 "TI-73 \[Explorer]" 0x86 "TI-86"
+		0x88 "TI-92 Plus / Voyage 200" 0x98 "TI-89 \[Titanium]"}
+	set a 0
+	set b [pos]
+	set vartype ""
+	while {$a < 11 && [uint8] != 0} {
+		move -1
+		incr a
+		set owner [hex 1]
+		entryd "Owner calc ID $a" $owner 1 $OwnerIDs
+		set recordtype [hex 1]
+		set c [entryd "Type $a" $recordtype 1 [TITypeDict $owner]]
+		if {$a == 1} {set vartype $c}
+	}
+	goto $b
+	move 22
+	bytes 3 Reserved
+	set prodID [hex 1]
+	entryd "Owner prod ID" $prodID 1 $ProdIDs
+	set datasize [len_field Data 4]
 
-set a 0
-set b [pos]
-set OwnerIDs {
-	0x42 "CBL 2/LabPro" 0x43 TI-Presenter
-	0x73 "TI-8\[34] Plus" 0x74 "TI-73 \[Explorer]" 0x86 "TI-86"
-	0x88 "TI-92 Plus / Voyage 200" 0x98 "TI-89 \[Titanium]"}
-while {[uint8] != 0} {
-	move -1
-	incr a
-	set owner [hex 1]
-	entryd "Owner calc ID $a" $owner 1 $OwnerIDs
-	set recordtype [hex 1]
-	set c [entryd "Type $a" $recordtype 1 [TITypeDict $owner]]
-	if {$a == 1} {set vartype $c}
-}
-goto $b
-move 25
-entryd "Owner prod ID" [hex 1] 1 $ProdIDs
-set datasize [len_field Data 4]
+	section "Data" {
+		set start [pos]
+		set dataEnd [expr {min($start+$datasize, [len])}]
+		switch "$vartype" {
+			{Flash License} {
+				if {$dataEnd > $start} {ascii [expr {$dataEnd-$start}] "Text"}
+			}
+			{OS} -
+			{Flash Application} -
+			{User Flash Application} -
+			{Certificate} {
+# recover recognizable HEX even with inconsistent header bytes
+				if {!$isIntelHex && $dataEnd-$start >= 11 && [hex_peek] == 0x3A} {
+					set isIntelHex [regexp {^:[0-9A-Fa-f]{10}$} [str 11 isolatin1]]
+					move -11
+					if {$isIntelHex} { entry "Malformed file!" "Intel HEX detected" }
+				}
 
-section	"Data" {
-	set start [pos]
-	switch "$vartype" {
-		{Flash License} { ascii $datasize "Text" }
-		{OS} -
-		{Flash Application} -
-		{User Flash Application} -
-		{Certificate} {
-			if {$datasize == 131072} {
-				# only handled in prototypes
-				bytes $datasize Bootcode
-			} elseif {$isIntelHex} {
-# TI-Connect reads exactly DataSize physical bytes, even if that cuts a HEX record short.
+				if {($Flags & 1) && !$isIntelHex} {
+					entry "Malformed file!" "Unsupported object type for Intel format"
+					if {$dataEnd > $start} {bytes [expr {$dataEnd-$start}] "Data"}
+				} elseif {$isIntelHex} {
+# TI-Connect reads exactly DataSize physical bytes, even if it cuts a HEX record short.
 # TiLP checks DataSize's range, then reads HEX blocks without enforcing the declared end.
-				while {$start+$datasize>[pos]} {
-					set r [uint8]
-					move -1
-					if {$r != 58} {break}
-					readTIHex
-
-					if {[pos] >= $start+$datasize} {break}
-					set r [uint8]
-					if {$r == 13} {
-						if {[pos] < $start+$datasize} {
-							set r [uint8]
-							if {$r != 10} {move -1}
-						}
-					} elseif {$r != 10} {
-						move -1
-						break
+# TI-Connect searches for the next colon, even without a newline.
+					while {[pos]+11 <= $dataEnd} {
+						set gap [pos]
+						while {[pos]+11 <= $dataEnd && [hex_peek] != 0x3A} {move 1}
+						if {[pos]+11 > $dataEnd} {goto $gap; break}
+						set prefix [ascii 9]
+						move -9
+						if {![regexp {^:([0-9A-Fa-f]{2})[0-9A-Fa-f]{6}$} $prefix -> count] ||
+							[pos]+11+2*[scan $count %x] > $dataEnd} {goto $gap; break}
+						if {[pos] > $gap} {entry "Record separator" "" [expr {[pos]-$gap}] $gap}
+						readTIHex
+						# optional
+						if {[pos] < $dataEnd && [hex_peek] == 13} {move 1}
+						if {[pos] < $dataEnd && [hex_peek] == 10} {move 1}
+					}
+					if {[pos] < $dataEnd} {
+						bytes [expr {$dataEnd-[pos]}] "Var remainder"
+					}
+				} elseif {$datasize == 131072} {
+					# only handled in prototypes
+					bytes $datasize Bootcode
+				} else {
+					sectionname "Certificate"
+					while {[pos] < $dataEnd} {
+						readCertField $dataEnd
 					}
 				}
-			} else {
-				sectionname "Certificate"
-				while {$start+$datasize>[pos]} {
-					readCertField
-				}
+			}
+			default {
+				if {$dataEnd > $start} {bytes [expr {$dataEnd-$start}] "Data"}
 			}
 		}
-		default { bytes $datasize "Data" }
 	}
-}
 
-# optional checksum
-if {[len]-[pos] == 2} {
-	hex 2 "Checksum"
-} elseif {[len]-[pos] >= 80} {
-	move 2
-	set r [ascii 8]
-	move -10
-	if {$r=="**TIFL**"} {hex 2 "Checksum"}
-}
+	endsection ;# Flash Header
 
-endsection ;# Flash Header
+	# Two extra bytes can precede the next flash header.
+	if {[len]-[pos] >= 80} {
+		move 2
+		set r [ascii 8]
+		move -10
+		if {$r=="**TIFL**"} {bytes 2 "Trailing Data"}
+	}
 
-# read multiple FLASH headers, only one basecode/application allowed per physical file
-if {[len]-[pos] >= 78} {
-	if {[ascii 8]=="**TIFL**"} {
-		move -8
-		ascii 8 Magic
-		source [info script]
-	} else { move -8 }
-}
+	# read multiple FLASH headers, only one basecode/application allowed per physical file
+	if {[len]-[pos] >= 78} {
+		if {[ascii 8]=="**TIFL**"} {
+			move -8
+			ascii 8 Magic
+			ReadFlashVar
+		} else { move -8 }
+	}
 
-if {![end]} {
-	bytes eof "Extra Data"
+	if {![end]} {
+		bytes eof "Trailing Data"
+	}
 }

@@ -7,7 +7,6 @@ These binary templates are designed for TI-Z80 and TI-68k calculators:
 Roughly, extensions matching `/\.(4[23]|73|8[23569cepxy]|9[2x]|v2)[a-z]$/i` are supported.
 
 `TI.tcl` is the main template. Supporting parsers are loaded as needed.
-
 `TI ROM checksums.tcl` contains algorithms to verify integrity of ROM dumps.  
 `BAZIC/` contains TI-BASIC detokenizers, the 68k RPN decoder, and community assembly header parsers.
 
@@ -34,3 +33,4 @@ August 26, 2023 - First public release
 June 16, 2023 - Version 2.0  
 May 11, 2025 - Full 68k support  
 December 5, 2026 - 68k RPN parser 3.0
+December 20, 2026 - CBL file support
